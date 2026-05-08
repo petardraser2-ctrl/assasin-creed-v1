@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Shadows">
+    <link rel="apple-touch-icon" href="https://via.placeholder.com/192/8b0000/ffffff?text=S">
+    
+    <title>Shadows of the Iron Cross</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; }
+        #game-canvas { width: 100vw; height: 100vh; display: block; }
+
+        /* HUD */
+        #ui-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        #hud { position: absolute; top: 40px; left: 20px; }
+        #health-bar { width: 200px; height: 8px; background: rgba(255,255,255,0.2); border-radius: 4px; overflow: hidden; }
+        #health-fill { width: 85%; height: 100%; background: linear-gradient(90deg, #8b0000, #ff4d4d); }
+        #mission-text { color: #eee; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; margin-top: 8px; }
+
+        #eagle-vision-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; pointer-events: none;
+            background: radial-gradient(circle, rgba(0,255,255,0.1) 0%, rgba(0,0,30,0.7) 100%);
+            box-shadow: inset 0 0 150px rgba(0, 255, 255, 0.3);
+        }
+
+        /* Uputstvo za telefon */
+        #controls-hint { 
+            position: absolute; bottom: 30px; left: 50%; 
+            transform: translateX(-50%); color: rgba(255,255,255,0.6); 
+            font-size: 11px; text-align: center; width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <div id="hud">
+            <div id="health-bar"><div id="health-fill"></div></div>
+            <div id="mission-text">Učitavanje...</div>
+        </div>
+        <div id="eagle-vision-overlay"></div>
+        <div id="controls-hint">DODIRNI EKRAN ZA KRETANJE | DVOSTRUKI DODIR ZA EAGLE VISION</div>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a1a);
+        scene.fog = new THREE.FogExp2(0x1a1a1a, 0.05);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game-canvas'), antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+
+        const ambientLight = new THREE.AmbientLight(0x404040, 0.8);
+        scene.add(ambientLight);
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+        sun.position.set(50, 100, 50);
+        scene.add(sun);
+
+        // ZGRADE I SENO
+        const buildings = [];
+        const haystacks = [];
+
+        function createBuilding(x, z, width, height, depth) {
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(width, height, depth),
+                new THREE.MeshStandardMaterial({ color: 0x333333 })
+            );
+            body.position.set(x, height / 2, z);
+            scene.add(body);
+            buildings.push(body);
+        }
+
+        createBuilding(-10, -20, 8, 15, 8);
+        createBuilding(15, -30, 10, 25, 10);
+        createBuilding(-20, -45, 6, 12, 6);
+
+        // IGRAČ
+        const player = new THREE.Group();
+        const playerMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshStandardMaterial({color: 0x8b0000}));
+        playerMesh.position.y = 1;
+        player.add(playerMesh);
+        scene.add(player);
+        player.position.set(0, 0, 5);
+
+        // KONTROLE ZA TELEFON
+        let isTouching = false;
+        let touchX = 0;
+        let isEagleVision = false;
+
+        window.addEventListener('touchstart', (e) => {
+            isTouching = true;
+            // Detekcija Double Tap-a za Eagle Vision
+            if (e.touches.length > 1) toggleEagleVision();
+        });
+        window.addEventListener('touchend', () => isTouching = false);
+        window.addEventListener('touchmove', (e) => {
+            touchX = (e.touches[0].clientX / window.innerWidth) * 2 - 1;
+        });
+
+        function toggleEagleVision() {
+            isEagleVision = !isEagleVision;
+            document.getElementById('eagle-vision-overlay').style.display = isEagleVision ? 'block' : 'none';
+        }
+
+        let velocityY = 0;
+        const gravity = -0.01;
+
+        function handlePhysics() {
+            // Kretanje na telefon
+            if (isTouching) {
+                player.translateZ(-0.15);
+                player.rotateY(-touchX * 0.05);
+            }
+
+            velocityY += gravity;
+            player.position.y += velocityY;
+
+            if(player.position.y < 0) {
+                player.position.y = 0;
+                velocityY = 0;
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            handlePhysics();
+
+            const cameraOffset = new THREE.Vector3(0, 5, 10).applyQuaternion(player.quaternion);
+            camera.position.lerp(player.position.clone().add(cameraOffset), 0.1);
+            camera.lookAt(player.position);
+
+            renderer.render(scene, camera);
+        }
+
+        document.getElementById('mission-text').innerText = "MISIJA 1: SENKE JORKA";
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
